@@ -1,0 +1,14 @@
+/out/
+/bootable/bootloader/lk/build-j72_z1/
+/mediatek/custom/out/
+__pycache__/
+/mediatek/preloader/bin/
+/mediatek/preloader/out/
+/mediatek/preloader/function.map
+/mediatek/preloader/system.map
+/mediatek/preloader/report-*.txt
+/mediatek/preloader/report-*.csv
+/mediatek/platform/mt6572/preloader/src/init/inc/preloader.h
+/mediatek/platform/mt6572/preloader/src/security/inc/KEY_IMAGE_AUTH.h
+/mediatek/platform/mt6572/preloader/src/security/inc/KEY_SML_AUTH.h
+/mediatek/platform/mt6572/preloader/src/security/inc/KEY_SML_ENCODE.h

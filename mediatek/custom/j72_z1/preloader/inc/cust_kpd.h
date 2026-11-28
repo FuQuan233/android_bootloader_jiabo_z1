@@ -1,0 +1,9 @@
+#ifndef J72_Z1_PRELOADER_CUST_KPD_H
+#define J72_Z1_PRELOADER_CUST_KPD_H
+
+#define KPD_USE_EXTEND_TYPE 0
+#define KPD_DL_KEY1 0
+#define KPD_DL_KEY2 9
+#define KPD_DL_KEY3 8
+
+#endif
