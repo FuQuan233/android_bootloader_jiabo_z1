@@ -37,6 +37,9 @@
 
 // global variable for specifying boot mode (default = NORMAL)
 BOOTMODE g_boot_mode = NORMAL_BOOT;
+#ifdef JIABO_Z1_GPT
+extern BOOL fastboot_trigger(void);
+#endif
 #ifdef MTK_KERNEL_POWER_OFF_CHARGING
 extern BOOL kernel_power_off_charging_detection(void);
 #endif
@@ -61,6 +64,10 @@ void boot_mode_select(void)
     }
 
 #if defined (HAVE_LK_TEXT_MENU)
+#ifdef JIABO_Z1_GPT
+    if (fastboot_trigger())
+        return;
+#else
     if(Check_RTC_PDN1_bit13())
     {
       printf("[FASTBOOT] reboot to boot loader\n");
@@ -68,6 +75,7 @@ void boot_mode_select(void)
       Set_Clr_RTC_PDN1_bit13(false);
    	  return;
     }
+#endif
     if (factory_detection())
     {
       return;

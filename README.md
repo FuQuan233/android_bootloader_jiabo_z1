@@ -22,4 +22,6 @@ JIABO_Z1_GPT=yes tools/j72_z1/build-lk.sh "$PWD/out/lk-gpt"
 
 Preloader 镜像名为 `preloader_j72_z1.bin`，LK 镜像名为 `lk.bin`。两种版本都使用同一份板级配置。GPT 版支持读取 GPT，并在磁盘上没有 GPT 时回退到旧分区布局。
 
+开机时按住复读键进入 Fastboot，按住跟读键进入 Recovery。
+
 可用 `python3 tools/j72_z1/test-gpt.py` 在主机验证 GPT 解析。
