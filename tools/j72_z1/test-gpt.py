@@ -33,6 +33,15 @@ class Part(ctypes.Structure):
     ]
 
 
+class Entry(ctypes.Structure):
+    _fields_ = [
+        ("name", ctypes.c_char * 37),
+        ("first_lba", ctypes.c_uint),
+        ("blocks", ctypes.c_uint),
+        ("read_only", ctypes.c_int),
+    ]
+
+
 class TestGpt(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -52,6 +61,11 @@ class TestGpt(unittest.TestCase):
             ctypes.c_uint, ctypes.c_void_p,
         ]
         cls.scan.restype = ctypes.c_int
+        cls.scan_entries = lib.mt6572_gpt_scan_entries
+        cls.scan_entries.argtypes = cls.scan.argtypes + [
+            ctypes.POINTER(Entry), ctypes.POINTER(ctypes.c_uint),
+        ]
+        cls.scan_entries.restype = ctypes.c_int
 
     @staticmethod
     def make_disk(entries, *, entry_size=ENTRY_SIZE, entry_count=ENTRY_COUNT):
@@ -78,7 +92,7 @@ class TestGpt(unittest.TestCase):
             struct.pack_into("<I", header, 16, zlib.crc32(header[:92]))
         return disk
 
-    def run_scan(self, disk, *, unreadable=()):
+    def run_scan(self, disk, *, unreadable=(), enumerate_entries=False):
         @ReadSector
         def read(_, lba, target):
             if lba >= SECTORS or lba in unreadable:
@@ -89,8 +103,27 @@ class TestGpt(unittest.TestCase):
         names = (b"lk|uboot", b"boot|bootimg", b"system|android")
         parts = (Part * len(names))(*(Part(name, 123, 456) for name in names))
         scratch = ctypes.create_string_buffer(SECTOR)
+        if enumerate_entries:
+            entries = (Entry * ENTRY_COUNT)()
+            count = ctypes.c_uint()
+            status = self.scan_entries(
+                SECTORS, read, None, parts, len(parts), scratch,
+                entries, ctypes.byref(count),
+            )
+            return status, [(e.name, e.first_lba, e.blocks) for e in entries[:count.value]]
         status = self.scan(SECTORS, read, None, parts, len(parts), scratch)
         return status, [(part.first_lba, part.blocks) for part in parts]
+
+    def test_enumerate_actual_gpt_labels_from_backup(self):
+        disk = self.make_disk([
+            ("uboot", 40, 47), ("vendor", 48, 63), ("new_partition", 64, 80),
+            ("duplicate", 81, 89), ("DUPLICATE", 90, 100),
+        ])
+        disk[2 + TABLE_SECTORS - 1][-1] ^= 1
+        self.assertEqual(self.run_scan(disk, enumerate_entries=True), (VALID, [
+            (b"uboot", 40, 8), (b"vendor", 48, 16), (b"new_partition", 64, 17),
+            (b"duplicate", 81, 0),
+        ]))
 
     def test_primary_aliases_and_missing_name(self):
         disk = self.make_disk([

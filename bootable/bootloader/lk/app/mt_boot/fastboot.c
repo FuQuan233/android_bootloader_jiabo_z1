@@ -263,14 +263,18 @@ static struct udc_gadget fastboot_gadget = {
 extern void fastboot_oem_register();
 static void register_parition_var(void)
 {
-	int i;
+	unsigned int i, first = 0, end = PART_MAX_COUNT;
 	unsigned long long p_size;
 	char *type_buf;
 	char *value_buf;
 	char *var_name_buf;
 	char *p_name_buf;
 
-	for(i=0;i<PART_MAX_COUNT;i++){
+#ifdef JIABO_Z1_GPT
+	first = partition_get_first_index();
+	end = partition_get_end_index();
+#endif
+	for(i=first;i<end;i++){
 		p_size = partition_get_size(i);
 		if (p_size == (u64)-1) {
 #ifdef JIABO_Z1_GPT
@@ -282,13 +286,13 @@ static void register_parition_var(void)
 		partition_get_name(i,&p_name_buf);
 
 		partition_get_type(i,&type_buf);
-		var_name_buf = malloc(30);
+		var_name_buf = malloc(strlen(p_name_buf) + sizeof("partition-type:"));
 		sprintf(var_name_buf,"partition-type:%s",p_name_buf);
 		fastboot_publish(var_name_buf,type_buf);
 		//printf("%d %s %s\n",i,var_name_buf,type_buf);
 
-		/*reserved for MTK security*/
-		if(!strcmp(type_buf,"ext4")){
+		/* Keep the original MTK size reporting only for legacy PMT. */
+		if(!first && !strcmp(type_buf,"ext4")){
 			if(!strcmp(p_name_buf,"userdata")){
 				p_size -= (u64)1*1024*1024;
 				if (p_size > 800*1024*1024) {
@@ -298,7 +302,7 @@ static void register_parition_var(void)
 		}
 		value_buf = malloc(20);
 		sprintf(value_buf,"%llx",p_size);
-		var_name_buf = malloc(30);
+		var_name_buf = malloc(strlen(p_name_buf) + sizeof("partition-size:"));
 		sprintf(var_name_buf,"partition-size:%s",p_name_buf);
 		fastboot_publish(var_name_buf,value_buf);
 		//printf("%d %s %s\n",i,var_name_buf,value_buf);
@@ -308,11 +312,22 @@ static void register_parition_var(void)
 int fastboot_init(void *base, unsigned size)
 {
 	thread_t *thr;
+#ifdef JIABO_Z1_GPT
+	static char gpt_download_size[11];
+#endif
 
 	dprintf(ALWAYS, "fastboot_init()\n");
 
 	download_base = base;
 	download_max = size;
+#ifdef JIABO_Z1_GPT
+	if (mt_part_using_gpt()) {
+		if (download_max > 32 * 1024 * 1024)
+			download_max = 32 * 1024 * 1024;
+		snprintf(gpt_download_size, sizeof(gpt_download_size), "0x%x", download_max);
+		fastboot_publish("max-download-size", gpt_download_size);
+	}
+#endif
 
 	mtk_wdt_disable(); /*It will re-enable during continue boot*/
 

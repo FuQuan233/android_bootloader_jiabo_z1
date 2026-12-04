@@ -645,6 +645,11 @@ error:
 
 int is_use_ex_download(u32 length)
 {
+#ifdef JIABO_Z1_GPT
+	/* In GPT mode, wait for flash:<partition> to choose the write target. */
+	if (mt_part_using_gpt())
+		return 0;
+#endif
 	if(length < CACHE_PAGE_SIZE)
 	{
 		return 0;
@@ -1113,6 +1118,7 @@ BOOL cmd_flash_emmc_img(const char *arg, void *data, unsigned sz)
 
 BOOL cmd_flash_emmc_sparse_img(const char *arg, void *data, unsigned sz)
 {
+	const unsigned char *end = (const unsigned char *)data + sz;
 	unsigned int chunk;
 	unsigned int chunk_data_sz;
 	sparse_header_t *sparse_header;
@@ -1149,15 +1155,20 @@ BOOL cmd_flash_emmc_sparse_img(const char *arg, void *data, unsigned sz)
 	}
 
 	/* Read and skip over sparse image header */
-	sparse_header = (sparse_header_t *) data;
-	data += sparse_header->file_hdr_sz;
-	if(sparse_header->file_hdr_sz > sizeof(sparse_header_t))
-	{
-		/* Skip the remaining bytes in a header that is longer than
-		* we expected.
-		*/
-		data += (sparse_header->file_hdr_sz - sizeof(sparse_header_t));
+	if (sz < sizeof(*sparse_header)) {
+		fastboot_fail_wrapper("Incomplete sparse header");
+		return FALSE;
 	}
+	sparse_header = (sparse_header_t *) data;
+	if (sparse_header->file_hdr_sz < sizeof(*sparse_header) ||
+	    sparse_header->file_hdr_sz > sz ||
+	    sparse_header->chunk_hdr_sz < sizeof(*chunk_header) ||
+	    !sparse_header->blk_sz || sparse_header->blk_sz % 512 ||
+	    (u64)sparse_header->total_blks * sparse_header->blk_sz > size) {
+		fastboot_fail_wrapper("Sparse image does not fit partition");
+		return FALSE;
+	}
+	data += sparse_header->file_hdr_sz;
 
 	dprintf (DBG_LV, "=== Sparse Image Header ===\n");
 	dprintf (DBG_LV, "magic: 0x%x\n", sparse_header->magic);
@@ -1174,8 +1185,23 @@ BOOL cmd_flash_emmc_sparse_img(const char *arg, void *data, unsigned sz)
 	/* Start processing chunks */
 	for (chunk=0; chunk<sparse_header->total_chunks; chunk++)
 	{
+		size_t remaining = end - (const unsigned char *)data;
+		u64 chunk_bytes;
+
+		if (remaining < sparse_header->chunk_hdr_sz) {
+			fastboot_fail_wrapper("Incomplete sparse chunk header");
+			return FALSE;
+		}
 		/* Read and skip over chunk header */
 		chunk_header = (chunk_header_t *) data;
+		chunk_bytes = (u64)sparse_header->blk_sz * chunk_header->chunk_sz;
+		if (chunk_header->chunk_sz > sparse_header->total_blks - total_blocks ||
+		    chunk_header->total_sz > remaining ||
+		    chunk_header->total_sz < sparse_header->chunk_hdr_sz ||
+		    chunk_bytes > ~0U) {
+			fastboot_fail_wrapper("Invalid sparse chunk bounds");
+			return FALSE;
+		}
 		data += sizeof(chunk_header_t);
 
 		dprintf (INFO, "=== Chunk Header ===\n");
@@ -1191,7 +1217,7 @@ BOOL cmd_flash_emmc_sparse_img(const char *arg, void *data, unsigned sz)
 			data += (sparse_header->chunk_hdr_sz - sizeof(chunk_header_t));
 		}
 
-		chunk_data_sz = sparse_header->blk_sz * chunk_header->chunk_sz;
+		chunk_data_sz = chunk_bytes;
 		switch (chunk_header->chunk_type)
 		{
 		case CHUNK_TYPE_RAW:
@@ -1221,17 +1247,21 @@ BOOL cmd_flash_emmc_sparse_img(const char *arg, void *data, unsigned sz)
 			break;
 
 		case CHUNK_TYPE_DONT_CARE:
+			if (chunk_header->total_sz != sparse_header->chunk_hdr_sz) {
+				fastboot_fail_wrapper("Invalid empty sparse chunk");
+				return FALSE;
+			}
 			total_blocks += chunk_header->chunk_sz;
 			break;
 
 		case CHUNK_TYPE_CRC:
-			if(chunk_header->total_sz != sparse_header->chunk_hdr_sz)
+			if (chunk_header->chunk_sz ||
+			    chunk_header->total_sz != sparse_header->chunk_hdr_sz + sizeof(u32))
 			{
-				fastboot_fail_wrapper("Bogus chunk size for chunk type Dont Care");
+				fastboot_fail_wrapper("Invalid sparse CRC chunk");
 				return FALSE;
 			}
-			total_blocks += chunk_header->chunk_sz;
-			data += chunk_data_sz;
+			data += sizeof(u32);
 			break;
 
 		default:

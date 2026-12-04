@@ -10,7 +10,11 @@ extern int nand_erase(u64 offset, u64 size);
 
 char* sec_dev_get_part_r_name(u32 index)
 {
+#ifdef JIABO_Z1_GPT
+    return partition_get_raw_name(index);
+#else
     return g_part_name_map[index].r_name;
+#endif
 }
 
 int sec_dev_read_wrapper(char *part_name, u64 offset, u8* data, u32 size)
@@ -20,6 +24,10 @@ int sec_dev_read_wrapper(char *part_name, u64 offset, u8* data, u32 size)
     long len;
     
     index = partition_get_index(part_name);
+#ifdef JIABO_Z1_GPT
+    if (index == -1)
+        index = partition_get_legacy_index(part_name);
+#endif
     if (index == -1)
         return PART_GET_INDEX_FAIL;
 
@@ -48,6 +56,10 @@ int sec_dev_write_wrapper(char *part_name, u64 offset, u8* data, u32 size)
     long len;
     
     index = partition_get_index(part_name);
+#ifdef JIABO_Z1_GPT
+    if (index == -1)
+        index = partition_get_legacy_index(part_name);
+#endif
     if (index == -1)
         return PART_GET_INDEX_FAIL;
 

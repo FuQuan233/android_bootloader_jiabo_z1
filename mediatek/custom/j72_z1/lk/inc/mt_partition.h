@@ -142,6 +142,12 @@ extern part_dev_t* mt_part_get_device(void);
 extern void mt_part_init(unsigned long totalblks);
 extern void mt_part_dump(void);
 extern int partition_get_index(const char * name);
+#ifdef JIABO_Z1_GPT
+extern int partition_get_legacy_index(const char *name);
+extern unsigned int partition_get_first_index(void);
+extern unsigned int partition_get_end_index(void);
+extern char *partition_get_raw_name(unsigned int index);
+#endif
 extern u64 partition_get_offset(int index);
 extern u64 partition_get_size(int index);
 extern int partition_get_type(int index, char **p_type);

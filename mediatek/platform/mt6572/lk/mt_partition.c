@@ -128,6 +128,8 @@ static struct mt6572_gpt_part gpt_parts[] = {
     [17] = { "userdata|usrdata|user" },
 };
 static unsigned char gpt_sector[MT6572_GPT_SECTOR_SIZE] __ALIGNED(64);
+static struct mt6572_gpt_entry gpt_entries[MT6572_GPT_MAX_ENTRIES];
+static unsigned int gpt_entry_count;
 static int gpt_active;
 
 extern int g_user_virt_addr;
@@ -144,9 +146,9 @@ static enum mt6572_gpt_status mt_part_init_gpt(part_dev_t *dev)
 
     if (dev->blkdev->blksz != MT6572_GPT_SECTOR_SIZE)
         return MT6572_GPT_INVALID;
-    status = mt6572_gpt_scan(dev->blkdev->lba, mmc_read_user_sector, dev,
-                            gpt_parts, sizeof(gpt_parts) / sizeof(gpt_parts[0]),
-                            gpt_sector);
+    status = mt6572_gpt_scan_entries(dev->blkdev->lba, mmc_read_user_sector, dev,
+                                    gpt_parts, sizeof(gpt_parts) / sizeof(gpt_parts[0]),
+                                    gpt_sector, gpt_entries, &gpt_entry_count);
     if (status != MT6572_GPT_VALID)
         return status;
 
@@ -523,11 +525,54 @@ part_dev_t *mt_part_get_device(void)
 /**/
 /*fastboot*/
 /**/
+#ifdef JIABO_Z1_GPT
+unsigned int partition_get_first_index(void)
+{
+    return gpt_active ? PART_MAX_COUNT : 0;
+}
+
+unsigned int partition_get_end_index(void)
+{
+    return gpt_active ? PART_MAX_COUNT + gpt_entry_count : PART_MAX_COUNT;
+}
+
+static int gpt_legacy_index(const struct mt6572_gpt_entry *entry)
+{
+    unsigned int i;
+
+    for (i = 0; i < sizeof(gpt_parts) / sizeof(gpt_parts[0]); i++) {
+        if (gpt_parts[i].blocks && gpt_parts[i].first_lba == entry->first_lba)
+            return i;
+    }
+    return -1;
+}
+
+static const struct mt6572_gpt_entry *get_gpt_entry(int index)
+{
+    if (gpt_active && index >= PART_MAX_COUNT &&
+        (unsigned int)(index - PART_MAX_COUNT) < gpt_entry_count)
+        return &gpt_entries[index - PART_MAX_COUNT];
+    return NULL;
+}
+
+char *partition_get_raw_name(unsigned int index)
+{
+    const struct mt6572_gpt_entry *entry = get_gpt_entry(index);
+    int legacy;
+
+    if (!entry)
+        return index < PART_MAX_COUNT ? g_part_name_map[index].r_name : NULL;
+    legacy = gpt_legacy_index(entry);
+    return legacy < 0 ? gpt_entries[index - PART_MAX_COUNT].name :
+                       g_part_name_map[legacy].r_name;
+}
+#endif
+
 unsigned int write_partition(unsigned size, unsigned char *partition)
 {
     return 0;
 }
-int partition_get_index(const char * name)
+int partition_get_legacy_index(const char *name)
 {
 	int index;
 
@@ -544,9 +589,33 @@ int partition_get_index(const char * name)
 	return -1;
 }
 
+int partition_get_index(const char *name)
+{
+#ifdef JIABO_Z1_GPT
+	unsigned int index;
+
+	if (gpt_active) {
+		for (index = 0; index < gpt_entry_count; index++) {
+			if (gpt_entries[index].blocks &&
+			    !strcmp(name, gpt_entries[index].name))
+				return index + PART_MAX_COUNT;
+		}
+		return -1;
+	}
+#endif
+	return partition_get_legacy_index(name);
+}
+
 u64 partition_get_offset(int index)
 {
 	part_t *p;
+
+#ifdef JIABO_Z1_GPT
+	const struct mt6572_gpt_entry *entry = get_gpt_entry(index);
+
+	if (entry)
+		return entry->blocks ? (u64)entry->first_lba * BLK_SIZE + g_user_virt_addr : (u64)-1;
+#endif
 
 	if (index < 0 || index >= PART_MAX_COUNT || !g_part_name_map[index].r_name[0])
 		return -1;
@@ -560,6 +629,13 @@ u64 partition_get_size(int index)
 {
 	part_t *p;
 
+#ifdef JIABO_Z1_GPT
+	const struct mt6572_gpt_entry *entry = get_gpt_entry(index);
+
+	if (entry)
+		return entry->blocks ? (u64)entry->blocks * BLK_SIZE : (u64)-1;
+#endif
+
 	if (index < 0 || index >= PART_MAX_COUNT || !g_part_name_map[index].r_name[0])
 		return -1;
 	p = mt_part_get_partition(g_part_name_map[index].r_name);
@@ -569,21 +645,55 @@ u64 partition_get_size(int index)
 }
 int partition_get_type(int index, char **p_type)
 {
+#ifdef JIABO_Z1_GPT
+	const struct mt6572_gpt_entry *entry = get_gpt_entry(index);
+
+	if (entry) {
+		int legacy = gpt_legacy_index(entry);
+
+		*p_type = legacy < 0 ? "raw data" : g_part_name_map[legacy].partition_type;
+		return 0;
+	}
+#endif
 	*p_type = g_part_name_map[index].partition_type;
 	return 0;
 
 }
 int partition_get_name(int index, char **p_name)
 {
+#ifdef JIABO_Z1_GPT
+	if (get_gpt_entry(index)) {
+		*p_name = gpt_entries[index - PART_MAX_COUNT].name;
+		return 0;
+	}
+#endif
 	*p_name = g_part_name_map[index].fb_name;
 	return 0;
 }
 int is_support_erase(int index)
 {
+#ifdef JIABO_Z1_GPT
+	const struct mt6572_gpt_entry *entry = get_gpt_entry(index);
+
+	if (entry) {
+		int legacy = gpt_legacy_index(entry);
+
+		return !entry->read_only && legacy >= 0 && g_part_name_map[legacy].is_support_erase;
+	}
+#endif
 	return g_part_name_map[index].is_support_erase;
 }
 int is_support_flash(int index)
 {
+#ifdef JIABO_Z1_GPT
+	const struct mt6572_gpt_entry *entry = get_gpt_entry(index);
+
+	if (entry) {
+		int legacy = gpt_legacy_index(entry);
+
+		return !entry->read_only && (legacy < 0 || g_part_name_map[legacy].is_support_dl);
+	}
+#endif
 	return g_part_name_map[index].is_support_dl;
 }
 u64 emmc_write(u64 offset, void *data, u64 size)
