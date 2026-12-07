@@ -1,9 +1,11 @@
 /*This file implements MTK boot mode.*/
 
 #include <sys/types.h>
+#include <stdio.h>
 #include <debug.h>
 #include <err.h>
 #include <reg.h>
+#include <video.h>
 
 #include <platform/mt_typedefs.h>
 #include <platform/boot_mode.h>
@@ -20,6 +22,69 @@ bool g_boot_menu = false;
 extern void platform_mem_preserved_config(unsigned int enable);
 #endif //#if defined(MEM_PRESERVED_MODE_ENABLE)
 
+#ifdef PROJECT_J72_Z1
+static const struct {
+    const char *name;
+    BOOTMODE mode;
+} z1_boot_menu_entries[] = {
+    { "Recovery", RECOVERY_BOOT },
+#ifdef MTK_FASTBOOT_SUPPORT
+    { "Fastboot", FASTBOOT },
+#endif
+    { "Normal Boot", NORMAL_BOOT },
+};
+
+#define Z1_BOOT_MENU_ENTRY_COUNT (sizeof(z1_boot_menu_entries) / sizeof(z1_boot_menu_entries[0]))
+
+static void z1_draw_boot_menu(unsigned int selected)
+{
+    unsigned int i;
+    char line[32];
+
+    video_set_cursor(video_get_rows() / 2, 0);
+    video_puts("Select Boot Mode:\nUp/Down: select\nOK: confirm\n\n");
+    for (i = 0; i < Z1_BOOT_MENU_ENTRY_COUNT; ++i) {
+        snprintf(line, sizeof(line), "%c %s\n", i == selected ? '>' : ' ', z1_boot_menu_entries[i].name);
+        video_puts(line);
+    }
+}
+
+void boot_mode_menu_select(void)
+{
+    unsigned int selected = 0;
+    bool up_was_pressed = true;
+    bool down_was_pressed = true;
+    bool ok_was_pressed = true;
+
+    g_boot_menu = true;
+    video_clean_screen();
+    z1_draw_boot_menu(selected);
+
+    for (;;) {
+        bool up_pressed = mtk_detect_key(MT65XX_BOOT_MENU_UP_KEY);
+        bool down_pressed = mtk_detect_key(MT65XX_BOOT_MENU_DOWN_KEY);
+        bool ok_pressed = mtk_detect_key(MT65XX_BOOT_MENU_OK_KEY);
+        unsigned int previous = selected;
+
+        if (ok_pressed && !ok_was_pressed)
+            break;
+        if (up_pressed && !up_was_pressed)
+            selected = (selected + Z1_BOOT_MENU_ENTRY_COUNT - 1) % Z1_BOOT_MENU_ENTRY_COUNT;
+        else if (down_pressed && !down_was_pressed)
+            selected = (selected + 1) % Z1_BOOT_MENU_ENTRY_COUNT;
+        if (selected != previous)
+            z1_draw_boot_menu(selected);
+
+        up_was_pressed = up_pressed;
+        down_was_pressed = down_pressed;
+        ok_was_pressed = ok_pressed;
+        mdelay(20);
+    }
+
+    g_boot_mode = z1_boot_menu_entries[selected].mode;
+    video_set_cursor(video_get_rows() / 2 + 8, 0);
+}
+#else
 void boot_mode_menu_select()
 {
           int select = 0;  // 0=recovery mode, 1=fastboot.  2=normal boot 3=normal boot + ftrace
@@ -196,6 +261,7 @@ void boot_mode_menu_select()
           video_set_cursor(video_get_rows()/2 +8, 0);
           return;
 }
+#endif
 
 BOOL boot_menu_key_trigger(void)
 {
