@@ -38,6 +38,11 @@
 #include <platform/boot_mode.h>
 #include <target/cust_key.h>
 
+#ifdef JIABO_Z1_GPT
+#include <string.h>
+#include <mt_partition.h>
+#include <platform/recovery.h>
+#endif
 
 static unsigned int target_id;
 extern void dmb(void);
@@ -61,7 +66,38 @@ unsigned board_machtype(void)
 /* Do any target specific intialization needed before entering fastboot mode */
 void target_fastboot_init(void)
 {
+#ifdef JIABO_Z1_GPT
+    static const char command[] = "bootonce-bootloader";
+    static unsigned char sector[BLK_SIZE] __attribute__((aligned(64)));
+    part_dev_t *dev;
+    part_t *part;
+    u64 offset;
 
+    if (!mt_part_using_gpt())
+        return;
+
+    dev = mt_part_get_device();
+    part = mt_part_get_partition(PART_MISC);
+    if (!dev || !part || !part->blknum) {
+        dprintf(CRITICAL, "[FASTBOOT] Cannot locate the misc partition\n");
+        return;
+    }
+
+    offset = (u64)part->startblk * BLK_SIZE;
+    if (dev->read(dev, offset, sector, BLK_SIZE) != BLK_SIZE) {
+        dprintf(CRITICAL, "[FASTBOOT] Failed to read the bootloader message\n");
+        return;
+    }
+    if (memcmp(sector, command, sizeof(command)))
+        return;
+
+    /* Fastboot has handled this one-shot request. Preserve the rest of misc. */
+    memset(sector, 0, sizeof(((struct misc_message *)0)->command));
+    if (dev->write(dev, sector, offset, BLK_SIZE) != BLK_SIZE)
+        dprintf(CRITICAL, "[FASTBOOT] Failed to clear bootonce-bootloader\n");
+    else
+        dprintf(INFO, "[FASTBOOT] Cleared bootonce-bootloader\n");
+#endif
 }
 
 extern BOOTMODE g_boot_mode;
