@@ -688,11 +688,8 @@ int is_support_flash(int index)
 #ifdef JIABO_Z1_GPT
 	const struct mt6572_gpt_entry *entry = get_gpt_entry(index);
 
-	if (entry) {
-		int legacy = gpt_legacy_index(entry);
-
-		return !entry->read_only && (legacy < 0 || g_part_name_map[legacy].is_support_dl);
-	}
+    if (gpt_active)
+        return entry && entry->blocks && !entry->read_only;
 #endif
 	return g_part_name_map[index].is_support_dl;
 }
