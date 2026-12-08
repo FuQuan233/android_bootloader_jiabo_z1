@@ -88,7 +88,8 @@ void boot_mode_select(void)
     {//recovery, fastboot, normal boot, mem-preserved mode.
         return;
     }
-    recovery_detection();
+    if (recovery_detection())
+        return;
 #else
 #ifdef MTK_FASTBOOT_SUPPORT
     if(fastboot_trigger())

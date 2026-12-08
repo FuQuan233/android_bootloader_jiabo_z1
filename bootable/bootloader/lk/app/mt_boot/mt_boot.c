@@ -208,6 +208,12 @@ void boot_linux(void *kernel, unsigned *tags,
 	}
     sprintf(cmdline, "%s%s%d", cmdline, " boot_reason=", boot_reason);
 
+#if defined(JIABO_Z1_GPT) && defined(MTK_KERNEL_POWER_OFF_CHARGING)
+    if (g_boot_mode == KERNEL_POWER_OFF_CHARGING_BOOT ||
+        g_boot_mode == LOW_POWER_OFF_CHARGING_BOOT)
+        strcat(cmdline, " androidboot.mode=charger");
+#endif
+
 #ifdef SERIAL_NUM_FROM_BARCODE
     /* Append androidboot.serialno=xxxxyyyyzzzz in cmdline */
     sprintf(cmdline, "%s%s%s", cmdline, " androidboot.serialno=", sn_buf);
